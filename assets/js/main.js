@@ -119,6 +119,50 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // -------------------------------------------------------
+  // 2b. Admin Portal Mobile Sidebar Drawer
+  // -------------------------------------------------------
+  const adminNavToggle = document.getElementById('adminNavToggle');
+  const adminSidebar = document.getElementById('adminSidebar');
+  const adminSidebarBackdrop = document.getElementById('adminSidebarBackdrop');
+  const adminSidebarClose = document.getElementById('adminSidebarClose');
+  if (adminNavToggle && adminSidebar) {
+    const setAdminSidebarOpen = (open) => {
+      adminSidebar.classList.toggle('open', open);
+      if (adminSidebarBackdrop) adminSidebarBackdrop.classList.toggle('open', open);
+      adminNavToggle.classList.toggle('is-open', open);
+      adminNavToggle.setAttribute('aria-expanded', String(open));
+    };
+
+    adminNavToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setAdminSidebarOpen(!adminSidebar.classList.contains('open'));
+    });
+
+    if (adminSidebarClose) {
+      adminSidebarClose.addEventListener('click', () => setAdminSidebarOpen(false));
+    }
+    if (adminSidebarBackdrop) {
+      adminSidebarBackdrop.addEventListener('click', () => setAdminSidebarOpen(false));
+    }
+
+    adminSidebar.querySelectorAll('.admin-nav a').forEach((link) => {
+      link.addEventListener('click', () => setAdminSidebarOpen(false));
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && adminSidebar.classList.contains('open')) {
+        setAdminSidebarOpen(false);
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 860 && adminSidebar.classList.contains('open')) {
+        setAdminSidebarOpen(false);
+      }
+    });
+  }
+
   // Timetable Day Tabs
   document.querySelectorAll('[data-day-tabs]').forEach((group) => {
     const tabs = group.querySelectorAll('.day-tab');
@@ -280,6 +324,24 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Standard (non-AJAX) Form Submissions: show button spinner & loader overlay
+  document.querySelectorAll('form[data-confirm]').forEach((form) => {
+    form.addEventListener('submit', (e) => {
+      const msg = form.getAttribute('data-confirm') || 'Are you sure?';
+      if (!window.confirm(msg)) {
+        e.preventDefault();
+      }
+    });
+  });
+
+  document.querySelectorAll('select[data-auto-submit]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      if (sel.form) {
+        window.showLoader('Updating...');
+        sel.form.submit();
+      }
+    });
+  });
+
   document.querySelectorAll('form:not([data-ajax-form])').forEach((form) => {
     form.addEventListener('submit', (e) => {
       if (e.defaultPrevented) return;

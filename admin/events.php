@@ -1,11 +1,14 @@
 <?php
 require_once __DIR__ . '/auth.php';
+requireAdminLogin();
 $adminTitle = 'Event Management — JEWJ Admin';
 $adminHeading = 'Event Management & RSVPs';
 
 $flash = '';
 $flashType = 'success';
 $baseDir = dirname(__DIR__);
+$allowedTypes = ['Training Clinic', 'Factory Commissioning', 'B2B Showcase', 'Field Visit', 'Graduation'];
+$allowedStatuses = ['upcoming', 'ongoing', 'completed', 'cancelled'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
     if (!verifyCsrf()) {
@@ -25,8 +28,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
             $capacity = max(1, (int) ($_POST['capacity'] ?? 50));
             $status   = trim($_POST['status'] ?? 'upcoming');
 
-            if ($title === '' || $date === '' || $location === '' || $desc === '') {
-                $flash = 'Title, date, location, and description are required.';
+            if (!in_array($type, $allowedTypes, true)) {
+                $type = 'Training Clinic';
+            }
+            if (!in_array($status, $allowedStatuses, true)) {
+                $status = 'upcoming';
+            }
+
+            if ($title === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate) || $location === '' || $desc === '') {
+                $flash = 'Valid title, dates, location, and description are required.';
                 $flashType = 'error';
             } else {
                 $upload = handleImageUpload($_FILES['image'] ?? [], 'events', $baseDir);
@@ -45,16 +55,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
         } elseif ($act === 'status') {
             $id     = (int) ($_POST['id'] ?? 0);
             $status = trim($_POST['status'] ?? 'upcoming');
-            $pdo->prepare("UPDATE events SET status = ? WHERE id = ?")->execute([$status, $id]);
-            $flash = 'Event status updated.';
+            if ($id > 0 && in_array($status, $allowedStatuses, true)) {
+                $pdo->prepare("UPDATE events SET status = ? WHERE id = ?")->execute([$status, $id]);
+                $flash = 'Event status updated.';
+            }
         } elseif ($act === 'delete') {
             $id = (int) ($_POST['id'] ?? 0);
-            $row = $pdo->prepare("SELECT image_path FROM events WHERE id = ?");
-            $row->execute([$id]);
-            $img = $row->fetchColumn();
-            deleteUploadedFile($img ?: null, $baseDir);
-            $pdo->prepare("DELETE FROM events WHERE id = ?")->execute([$id]);
-            $flash = 'Event deleted.';
+            if ($id > 0) {
+                $row = $pdo->prepare("SELECT image_path FROM events WHERE id = ?");
+                $row->execute([$id]);
+                $img = $row->fetchColumn();
+                deleteUploadedFile($img ?: null, $baseDir);
+                $pdo->prepare("DELETE FROM events WHERE id = ?")->execute([$id]);
+                $flash = 'Event deleted.';
+            }
         }
     }
 }
@@ -172,7 +186,7 @@ require_once __DIR__ . '/includes/header.php';
                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="act" value="status">
                     <input type="hidden" name="id" value="<?= (int) $ev['id'] ?>">
-                    <select name="status" class="form-control" style="padding:0.35rem; font-size:0.82rem;" onchange="this.form.submit()">
+                    <select name="status" class="form-control" style="padding:0.35rem; font-size:0.82rem;" data-auto-submit>
                       <?php foreach (['upcoming', 'ongoing', 'completed', 'cancelled'] as $st): ?>
                         <option value="<?= $st ?>" <?= $ev['status'] === $st ? 'selected' : '' ?>><?= ucfirst($st) ?></option>
                       <?php endforeach; ?>
@@ -180,7 +194,7 @@ require_once __DIR__ . '/includes/header.php';
                   </form>
                 </td>
                 <td>
-                  <form method="POST" onsubmit="return confirm('Delete this event and its RSVPs?');">
+                  <form method="POST" data-confirm="Delete this event and its RSVPs?">
                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="act" value="delete">
                     <input type="hidden" name="id" value="<?= (int) $ev['id'] ?>">

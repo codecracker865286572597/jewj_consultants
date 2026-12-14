@@ -1,11 +1,13 @@
 <?php
 require_once __DIR__ . '/auth.php';
+requireAdminLogin();
 $adminTitle = 'Manage Updates — JEWJ Admin';
 $adminHeading = 'Company Updates & News';
 
 $flash = '';
 $flashType = 'success';
 $baseDir = dirname(__DIR__);
+$allowedCategories = ['News', 'Project Update', 'Training', 'Announcement'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
     if (!verifyCsrf()) {
@@ -20,6 +22,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
             $summary = trim($_POST['summary'] ?? '');
             $content = trim($_POST['content'] ?? '');
             $pub     = isset($_POST['is_published']) ? 1 : 0;
+
+            if (!in_array($cat, $allowedCategories, true)) {
+                $cat = 'News';
+            }
 
             if ($title === '' || $summary === '' || $content === '') {
                 $flash = 'Title, summary, and full content are required.';
@@ -40,16 +46,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
             }
         } elseif ($act === 'toggle') {
             $id = (int) ($_POST['id'] ?? 0);
-            $pdo->prepare("UPDATE updates SET is_published = 1 - is_published WHERE id = ?")->execute([$id]);
-            $flash = 'Update visibility toggled.';
+            if ($id > 0) {
+                $pdo->prepare("UPDATE updates SET is_published = 1 - is_published WHERE id = ?")->execute([$id]);
+                $flash = 'Update visibility toggled.';
+            }
         } elseif ($act === 'delete') {
             $id = (int) ($_POST['id'] ?? 0);
-            $row = $pdo->prepare("SELECT image_path FROM updates WHERE id = ?");
-            $row->execute([$id]);
-            $img = $row->fetchColumn();
-            deleteUploadedFile($img ?: null, $baseDir);
-            $pdo->prepare("DELETE FROM updates WHERE id = ?")->execute([$id]);
-            $flash = 'Update deleted.';
+            if ($id > 0) {
+                $row = $pdo->prepare("SELECT image_path FROM updates WHERE id = ?");
+                $row->execute([$id]);
+                $img = $row->fetchColumn();
+                deleteUploadedFile($img ?: null, $baseDir);
+                $pdo->prepare("DELETE FROM updates WHERE id = ?")->execute([$id]);
+                $flash = 'Update deleted.';
+            }
         }
     }
 }
@@ -143,7 +153,7 @@ require_once __DIR__ . '/includes/header.php';
                     <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
                     <button type="submit" class="btn btn-outline-dark btn-sm">Toggle</button>
                   </form>
-                  <form method="POST" style="display:inline;" onsubmit="return confirm('Delete this update?');">
+                  <form method="POST" style="display:inline;" data-confirm="Delete this update?">
                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="act" value="delete">
                     <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">

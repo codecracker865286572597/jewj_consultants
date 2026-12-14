@@ -6,31 +6,49 @@ if (!empty($_SESSION['jewj_admin_id'])) {
     exit;
 }
 
-ensureDefaultAdmin($pdo);
+$hasAdminAccount = ensureDefaultAdmin($pdo);
 
 $error = '';
+$notice = isset($_GET['timeout']) ? 'Your session expired due to inactivity. Please sign in again.' : '';
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $username = trim($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
+    $clientIp = getClientIp();
+    $rate = checkRateLimit('admin_login', $clientIp, 5, 900);
 
-    if (!$pdo) {
-        $error = 'Database is not connected. Please import database/schema.sql in phpMyAdmin first.';
-    } elseif ($username === '' || $password === '') {
-        $error = 'Please enter both username and password.';
+    if (!verifyCsrf()) {
+        $error = 'Security token mismatch. Please refresh and try again.';
+    } elseif (!$rate['allowed']) {
+        $mins = (int) ceil($rate['retry_after'] / 60);
+        $error = "Too many failed sign-in attempts. Please try again in {$mins} minute(s).";
     } else {
-        $stmt = $pdo->prepare("SELECT * FROM admins WHERE username = ? LIMIT 1");
-        $stmt->execute([$username]);
-        $admin = $stmt->fetch();
+        $username = trim($_POST['username'] ?? '');
+        $password = $_POST['password'] ?? '';
 
-        if ($admin && password_verify($password, $admin['password_hash'])) {
-            session_regenerate_id(true);
-            $_SESSION['jewj_admin_id'] = (int) $admin['id'];
-            $_SESSION['jewj_admin_name'] = $admin['full_name'];
-            $_SESSION['jewj_admin_role'] = $admin['role'];
-            header('Location: index.php');
-            exit;
+        if (!$pdo) {
+            $error = 'Database service is currently unavailable. Please check your configuration.';
+        } elseif (!$hasAdminAccount) {
+            $error = 'Admin account is not initialized. Set ADMIN_SEED_PASSWORD in environment variables to create the initial administrator.';
+        } elseif ($username === '' || $password === '') {
+            $error = 'Please enter both username and password.';
         } else {
-            $error = 'Invalid username or password.';
+            $stmt = $pdo->prepare("SELECT id, username, password_hash, full_name, role FROM admins WHERE username = ? LIMIT 1");
+            $stmt->execute([$username]);
+            $admin = $stmt->fetch();
+
+            if ($admin && password_verify($password, $admin['password_hash'])) {
+                clearRateLimit('admin_login', $clientIp);
+                session_regenerate_id(true);
+                $_SESSION['jewj_admin_id'] = (int) $admin['id'];
+                $_SESSION['jewj_admin_name'] = $admin['full_name'];
+                $_SESSION['jewj_admin_role'] = $admin['role'];
+                $_SESSION['jewj_last_activity'] = time();
+                $_SESSION['jewj_last_regen'] = time();
+                header('Location: index.php');
+                exit;
+            } else {
+                recordRateLimitHit('admin_login', $clientIp, 900);
+                $error = 'Invalid username or password.';
+            }
         }
     }
 }
@@ -42,6 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin Login — JEWJ Technical Consultants</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../assets/css/style.css">
   <link rel="stylesheet" href="assets/admin.css">
@@ -54,18 +73,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <p style="color:var(--text-muted); font-size:0.9rem; margin:0;">Manage updates, photos, events &amp; recruiter schedules</p>
     </div>
 
+    <?php if ($notice && !$error): ?>
+      <div class="alert alert-error"><?= e($notice) ?></div>
+    <?php endif; ?>
+
     <?php if ($error): ?>
       <div class="alert alert-error"><?= e($error) ?></div>
     <?php endif; ?>
 
     <form method="POST">
+      <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
       <div class="form-group">
         <label for="username">Username</label>
-        <input type="text" id="username" name="username" class="form-control" required autofocus>
+        <input type="text" id="username" name="username" class="form-control" autocomplete="username" required autofocus>
       </div>
       <div class="form-group">
         <label for="password">Password</label>
-        <input type="password" id="password" name="password" class="form-control" required>
+        <input type="password" id="password" name="password" class="form-control" autocomplete="current-password" required>
       </div>
       <button type="submit" class="btn btn-primary" style="width:100%; margin-top:0.5rem;">Sign In to Dashboard</button>
     </form>

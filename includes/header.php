@@ -1,4 +1,10 @@
 <?php
+if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+require_once __DIR__ . '/security.php';
+sendSecurityHeaders(false);
 $currentPage = basename($_SERVER['PHP_SELF'] ?? 'index.php');
 $pageTitle = $pageTitle ?? 'JEWJ Technical Consultants Limited — Aspiring for Excellency';
 $pageDesc  = $pageDesc ?? 'JEWJ Technical Consultants Limited: Dairy & Food Processing Engineering, Plant Installation, Training Clinics, and Recruiter Programs in East Africa.';
@@ -16,21 +22,6 @@ $pageDesc  = $pageDesc ?? 'JEWJ Technical Consultants Limited: Dairy & Food Proc
   <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
-  <div class="topbar">
-    <div class="container topbar-inner">
-      <div class="topbar-left">
-        <span>Mwalimu House, 5th Floor – Wing B, Uhuru Rd, Dar es Salaam</span>
-        <span class="sep">|</span>
-        <span>Reg No. 147784023 • Founded 2009</span>
-      </div>
-      <div class="topbar-right">
-        <a href="tel:+255678211344">+255 678 211 344</a>
-        <span class="sep">•</span>
-        <a href="mailto:info@jewjconsultants.com">info@jewjconsultants.com</a>
-      </div>
-    </div>
-  </div>
-
   <header class="site-header">
     <div class="container nav-wrap">
       <a href="index.php" class="brand" aria-label="JEWJ Technical Consultants Home">

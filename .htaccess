@@ -1,0 +1,11 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^(\.git|\.env|Dockerfile|railway\.toml|\.dockerignore) - [F,L]
+  RewriteRule ^(config|database|includes|admin/includes)(/|$) - [F,L]
+</IfModule>
+
+<FilesMatch "^\.">
+  Require all denied
+</FilesMatch>

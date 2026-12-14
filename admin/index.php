@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/auth.php';
+requireAdminLogin();
 $adminTitle = 'Admin Dashboard — JEWJ';
 $adminHeading = 'Overview Dashboard';
 require_once __DIR__ . '/includes/header.php';

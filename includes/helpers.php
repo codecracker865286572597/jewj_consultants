@@ -2,6 +2,10 @@
 /**
  * Shared Helper Functions for JEWJ Technical Consultants Website
  */
+if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
+    http_response_code(403);
+    exit('Forbidden');
+}
 
 function e(?string $value): string
 {
@@ -38,27 +42,39 @@ function formatDateRange(?string $start, ?string $end): string
 
 function handleImageUpload(array $file, string $subDir, string $basePath): array
 {
+    $allowedSubDirs = ['updates', 'photos', 'events'];
+    if (!in_array($subDir, $allowedSubDirs, true)) {
+        return ['ok' => false, 'error' => 'Invalid upload destination.'];
+    }
     if (!isset($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) {
         return ['ok' => true, 'path' => null];
     }
     if ($file['error'] !== UPLOAD_ERR_OK) {
-        return ['ok' => false, 'error' => 'File upload failed with error code ' . $file['error']];
+        return ['ok' => false, 'error' => 'File upload failed with error code ' . (int) $file['error']];
     }
-    if ($file['size'] > 5 * 1024 * 1024) {
-        return ['ok' => false, 'error' => 'Image size must be 5MB or less.'];
+    if (empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
+        return ['ok' => false, 'error' => 'Invalid upload source.'];
+    }
+    if (($file['size'] ?? 0) <= 0 || $file['size'] > 5 * 1024 * 1024) {
+        return ['ok' => false, 'error' => 'Image size must be between 1 byte and 5MB.'];
     }
 
     $finfo = new finfo(FILEINFO_MIME_TYPE);
     $mime  = $finfo->file($file['tmp_name']);
     $allowed = [
-        'image/jpeg' => 'jpg',
-        'image/png'  => 'png',
-        'image/webp' => 'webp',
-        'image/gif'  => 'gif',
+        'image/jpeg' => ['ext' => 'jpg', 'type' => IMAGETYPE_JPEG],
+        'image/png'  => ['ext' => 'png', 'type' => IMAGETYPE_PNG],
+        'image/webp' => ['ext' => 'webp', 'type' => IMAGETYPE_WEBP],
+        'image/gif'  => ['ext' => 'gif', 'type' => IMAGETYPE_GIF],
     ];
 
     if (!isset($allowed[$mime])) {
         return ['ok' => false, 'error' => 'Only JPG, PNG, WebP, and GIF images are allowed.'];
+    }
+
+    $imageInfo = @getimagesize($file['tmp_name']);
+    if ($imageInfo === false || $imageInfo[2] !== $allowed[$mime]['type']) {
+        return ['ok' => false, 'error' => 'Uploaded file is not a valid image.'];
     }
 
     $targetDir = rtrim($basePath, '/\\') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . $subDir;
@@ -66,12 +82,13 @@ function handleImageUpload(array $file, string $subDir, string $basePath): array
         return ['ok' => false, 'error' => 'Unable to create upload directory.'];
     }
 
-    $filename = bin2hex(random_bytes(8)) . '_' . time() . '.' . $allowed[$mime];
+    $filename = bin2hex(random_bytes(8)) . '_' . time() . '.' . $allowed[$mime]['ext'];
     $destPath = $targetDir . DIRECTORY_SEPARATOR . $filename;
 
     if (!move_uploaded_file($file['tmp_name'], $destPath)) {
         return ['ok' => false, 'error' => 'Failed to save uploaded image.'];
     }
+    @chmod($destPath, 0644);
 
     return ['ok' => true, 'path' => 'uploads/' . $subDir . '/' . $filename];
 }

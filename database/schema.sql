@@ -132,7 +132,7 @@ CREATE TABLE IF NOT EXISTS `contact_inquiries` (
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
--- Default Admin is auto-created on first visit to /admin/login.php (admin / JewjAdmin@2026)
+-- Initial Admin is seeded on first visit to /admin/login.php when ADMIN_SEED_PASSWORD (>=12 chars) is set in environment variables.
 
 -- Seed Initial Updates
 INSERT INTO `updates` (`title`, `category`, `summary`, `content`, `is_published`) VALUES

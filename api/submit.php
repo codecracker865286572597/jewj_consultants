@@ -3,6 +3,8 @@
  * JEWJ Technical Consultants - Public Form Submission API
  * Handles: event_rsvp, program_apply, contact_inquiry
  */
+require_once __DIR__ . '/../includes/security.php';
+sendSecurityHeaders(true);
 header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../config/database.php';
@@ -13,44 +15,78 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+$clientIp = getClientIp();
+$rate = checkRateLimit('public_submit', $clientIp, 15, 600);
+if (!$rate['allowed']) {
+    http_response_code(429);
+    echo json_encode(['ok' => false, 'message' => 'Too many submissions. Please wait a few minutes and try again.']);
+    exit;
+}
+
 if (!$pdo) {
-    http_response_code(500);
+    http_response_code(503);
     echo json_encode([
         'ok' => false,
-        'message' => 'Database connection is not configured yet. Please import database/schema.sql first.'
+        'message' => 'Service is temporarily unavailable. Please try again later.'
     ]);
     exit;
 }
 
-$action = trim($_POST['action'] ?? '');
-$fullName = trim($_POST['full_name'] ?? '');
-$email = trim($_POST['email'] ?? '');
-$phone = trim($_POST['phone'] ?? '');
+function validLength(string $val, int $max): bool
+{
+    return function_exists('mb_strlen') ? mb_strlen($val, 'UTF-8') <= $max : strlen($val) <= $max;
+}
 
-if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+function validPhone(string $phone): bool
+{
+    return (bool) preg_match('/^[0-9+\-\s()]{7,40}$/', $phone);
+}
+
+$action   = trim((string) ($_POST['action'] ?? ''));
+$fullName = trim((string) ($_POST['full_name'] ?? ''));
+$email    = trim((string) ($_POST['email'] ?? ''));
+$phone    = trim((string) ($_POST['phone'] ?? ''));
+
+if ($fullName === '' || !validLength($fullName, 120) || !filter_var($email, FILTER_VALIDATE_EMAIL) || !validLength($email, 150)) {
     http_response_code(422);
-    echo json_encode(['ok' => false, 'message' => 'Please provide your full name and a valid email address.']);
+    echo json_encode(['ok' => false, 'message' => 'Please provide a valid full name (max 120 chars) and email address.']);
     exit;
 }
 
 try {
     if ($action === 'event_rsvp') {
         $eventId = (int) ($_POST['event_id'] ?? 0);
-        $org     = trim($_POST['organization'] ?? '');
-        $notes   = trim($_POST['notes'] ?? '');
+        $org     = trim((string) ($_POST['organization'] ?? ''));
+        $notes   = trim((string) ($_POST['notes'] ?? ''));
 
-        if ($eventId <= 0 || $phone === '') {
+        if ($eventId <= 0 || !validPhone($phone) || !validLength($org, 150) || !validLength($notes, 400)) {
             http_response_code(422);
-            echo json_encode(['ok' => false, 'message' => 'Please select an event and provide your phone number.']);
+            echo json_encode(['ok' => false, 'message' => 'Please select an event and provide a valid phone number.']);
             exit;
         }
 
-        $stmt = $pdo->prepare("SELECT id, title FROM events WHERE id = ? LIMIT 1");
+        $stmt = $pdo->prepare(
+            "SELECT e.id, e.title, e.status, e.capacity,
+                    (SELECT COUNT(*) FROM event_registrations er WHERE er.event_id = e.id) AS rsvp_count
+             FROM events e
+             WHERE e.id = ?
+             LIMIT 1"
+        );
         $stmt->execute([$eventId]);
         $event = $stmt->fetch();
         if (!$event) {
             http_response_code(404);
             echo json_encode(['ok' => false, 'message' => 'Selected event was not found.']);
+            exit;
+        }
+        if (!in_array($event['status'], ['upcoming', 'ongoing'], true)) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'message' => 'Registration for this event is closed.']);
+            exit;
+        }
+        if ((int) $event['rsvp_count'] >= (int) $event['capacity']) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'message' => 'This event has reached full capacity.']);
             exit;
         }
 
@@ -59,6 +95,7 @@ try {
              VALUES (?, ?, ?, ?, ?, ?)"
         );
         $ins->execute([$eventId, $fullName, $email, $phone, $org, $notes]);
+        recordRateLimitHit('public_submit', $clientIp, 600);
 
         echo json_encode([
             'ok' => true,
@@ -69,23 +106,38 @@ try {
 
     if ($action === 'program_apply') {
         $scheduleId = (int) ($_POST['schedule_id'] ?? 0);
-        $org        = trim($_POST['organization'] ?? '');
-        $role       = trim($_POST['role_applied'] ?? '');
-        $exp        = trim($_POST['experience_level'] ?? 'Beginner / Artisan');
-        $notes      = trim($_POST['notes'] ?? '');
+        $org        = trim((string) ($_POST['organization'] ?? ''));
+        $role       = trim((string) ($_POST['role_applied'] ?? ''));
+        $exp        = trim((string) ($_POST['experience_level'] ?? 'Beginner / Artisan'));
+        $notes      = trim((string) ($_POST['notes'] ?? ''));
 
-        if ($scheduleId <= 0 || $phone === '') {
+        $allowedExp = [
+            'Beginner / Artisan',
+            'Intermediate Processor',
+            'Plant Supervisor / Manager',
+            'Graduate / Trainee',
+        ];
+        if (!in_array($exp, $allowedExp, true)) {
+            $exp = 'Beginner / Artisan';
+        }
+
+        if ($scheduleId <= 0 || !validPhone($phone) || !validLength($org, 150) || !validLength($role, 120) || !validLength($notes, 400)) {
             http_response_code(422);
-            echo json_encode(['ok' => false, 'message' => 'Please select a program cohort and provide your phone number.']);
+            echo json_encode(['ok' => false, 'message' => 'Please select an open cohort and provide a valid phone number.']);
             exit;
         }
 
-        $stmt = $pdo->prepare("SELECT id, cohort_title FROM program_schedules WHERE id = ? LIMIT 1");
+        $stmt = $pdo->prepare("SELECT id, cohort_title, status FROM program_schedules WHERE id = ? LIMIT 1");
         $stmt->execute([$scheduleId]);
         $sched = $stmt->fetch();
         if (!$sched) {
             http_response_code(404);
             echo json_encode(['ok' => false, 'message' => 'Program cohort was not found.']);
+            exit;
+        }
+        if ($sched['status'] !== 'open') {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'message' => 'Applications for this cohort are closed.']);
             exit;
         }
 
@@ -94,6 +146,7 @@ try {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         );
         $ins->execute([$scheduleId, $fullName, $email, $phone, $org, $role, $exp, $notes]);
+        recordRateLimitHit('public_submit', $clientIp, 600);
 
         echo json_encode([
             'ok' => true,
@@ -103,12 +156,17 @@ try {
     }
 
     if ($action === 'contact_inquiry') {
-        $subject = trim($_POST['subject'] ?? 'General Inquiry');
-        $message = trim($_POST['message'] ?? '');
+        $subject = trim((string) ($_POST['subject'] ?? 'General Inquiry'));
+        $message = trim((string) ($_POST['message'] ?? ''));
 
-        if ($message === '') {
+        if ($subject === '' || !validLength($subject, 180) || $message === '' || !validLength($message, 5000)) {
             http_response_code(422);
-            echo json_encode(['ok' => false, 'message' => 'Please enter your message.']);
+            echo json_encode(['ok' => false, 'message' => 'Please enter a valid subject and message.']);
+            exit;
+        }
+        if ($phone !== '' && !validPhone($phone)) {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'message' => 'Please enter a valid phone number.']);
             exit;
         }
 
@@ -117,6 +175,7 @@ try {
              VALUES (?, ?, ?, ?, ?)"
         );
         $ins->execute([$fullName, $email, $phone, $subject, $message]);
+        recordRateLimitHit('public_submit', $clientIp, 600);
 
         echo json_encode([
             'ok' => true,

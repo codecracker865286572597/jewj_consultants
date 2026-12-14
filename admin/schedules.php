@@ -1,10 +1,14 @@
 <?php
 require_once __DIR__ . '/auth.php';
+requireAdminLogin();
 $adminTitle = 'Recruiter Schedules — JEWJ Admin';
 $adminHeading = 'Recruiter & Training Program Schedules';
 
 $flash = '';
 $flashType = 'success';
+$allowedProgramTypes = ['Recruiter Program', '7-Day Dairy Training', 'GMP & HACCP Audit', 'DIMS Workshop'];
+$allowedScheduleStatuses = ['open', 'closed', 'completed'];
+$allowedAppStatuses = ['pending', 'reviewed', 'accepted', 'declined'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
     if (!verifyCsrf()) {
@@ -26,8 +30,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
             $status   = trim($_POST['status'] ?? 'open');
             $desc     = trim($_POST['description'] ?? '');
 
-            if ($title === '' || $start === '' || $location === '' || $trainer === '' || $desc === '') {
-                $flash = 'Please fill in all required program schedule fields.';
+            if (!in_array($type, $allowedProgramTypes, true)) {
+                $type = 'Recruiter Program';
+            }
+            if (!in_array($status, $allowedScheduleStatuses, true)) {
+                $status = 'open';
+            }
+
+            if ($title === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $start) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $end) || $location === '' || $trainer === '' || $desc === '') {
+                $flash = 'Please fill in all required program schedule fields with valid dates.';
                 $flashType = 'error';
             } else {
                 $stmt = $pdo->prepare(
@@ -41,17 +52,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
         } elseif ($act === 'status') {
             $id     = (int) ($_POST['id'] ?? 0);
             $status = trim($_POST['status'] ?? 'open');
-            $pdo->prepare("UPDATE program_schedules SET status = ? WHERE id = ?")->execute([$status, $id]);
-            $flash = 'Schedule status updated.';
+            if ($id > 0 && in_array($status, $allowedScheduleStatuses, true)) {
+                $pdo->prepare("UPDATE program_schedules SET status = ? WHERE id = ?")->execute([$status, $id]);
+                $flash = 'Schedule status updated.';
+            }
         } elseif ($act === 'app_status') {
             $id     = (int) ($_POST['id'] ?? 0);
             $status = trim($_POST['status'] ?? 'pending');
-            $pdo->prepare("UPDATE program_applications SET status = ? WHERE id = ?")->execute([$status, $id]);
-            $flash = 'Applicant status updated.';
+            if ($id > 0 && in_array($status, $allowedAppStatuses, true)) {
+                $pdo->prepare("UPDATE program_applications SET status = ? WHERE id = ?")->execute([$status, $id]);
+                $flash = 'Applicant status updated.';
+            }
         } elseif ($act === 'delete') {
             $id = (int) ($_POST['id'] ?? 0);
-            $pdo->prepare("DELETE FROM program_schedules WHERE id = ?")->execute([$id]);
-            $flash = 'Program schedule deleted.';
+            if ($id > 0) {
+                $pdo->prepare("DELETE FROM program_schedules WHERE id = ?")->execute([$id]);
+                $flash = 'Program schedule deleted.';
+            }
         }
     }
 }
@@ -172,7 +189,7 @@ require_once __DIR__ . '/includes/header.php';
                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="act" value="status">
                     <input type="hidden" name="id" value="<?= (int) $s['id'] ?>">
-                    <select name="status" class="form-control" style="padding:0.35rem; font-size:0.82rem;" onchange="this.form.submit()">
+                    <select name="status" class="form-control" style="padding:0.35rem; font-size:0.82rem;" data-auto-submit>
                       <?php foreach (['open', 'closed', 'completed'] as $st): ?>
                         <option value="<?= $st ?>" <?= $s['status'] === $st ? 'selected' : '' ?>><?= ucfirst($st) ?></option>
                       <?php endforeach; ?>
@@ -180,7 +197,7 @@ require_once __DIR__ . '/includes/header.php';
                   </form>
                 </td>
                 <td>
-                  <form method="POST" onsubmit="return confirm('Delete this schedule?');">
+                  <form method="POST" data-confirm="Delete this schedule?">
                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="act" value="delete">
                     <input type="hidden" name="id" value="<?= (int) $s['id'] ?>">
@@ -228,7 +245,7 @@ require_once __DIR__ . '/includes/header.php';
                   <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                   <input type="hidden" name="act" value="app_status">
                   <input type="hidden" name="id" value="<?= (int) $app['id'] ?>">
-                  <select name="status" class="form-control" style="padding:0.35rem; font-size:0.82rem;" onchange="this.form.submit()">
+                  <select name="status" class="form-control" style="padding:0.35rem; font-size:0.82rem;" data-auto-submit>
                     <?php foreach (['pending', 'reviewed', 'accepted', 'declined'] as $st): ?>
                       <option value="<?= $st ?>" <?= $app['status'] === $st ? 'selected' : '' ?>><?= ucfirst($st) ?></option>
                     <?php endforeach; ?>

@@ -1,11 +1,19 @@
 <?php
 require_once __DIR__ . '/auth.php';
+requireAdminLogin();
 $adminTitle = 'Photo Gallery — JEWJ Admin';
 $adminHeading = 'Upload & Manage Photos';
 
 $flash = '';
 $flashType = 'success';
 $baseDir = dirname(__DIR__);
+$allowedCategories = [
+    'Milk Collection Centres',
+    'Small & Medium Plants',
+    'Large-Scale Plants',
+    'Training Clinics',
+    'Equipment',
+];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
     if (!verifyCsrf()) {
@@ -18,6 +26,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
             $title   = trim($_POST['title'] ?? '');
             $cat     = trim($_POST['category'] ?? 'Training Clinics');
             $caption = trim($_POST['caption'] ?? '');
+
+            if (!in_array($cat, $allowedCategories, true)) {
+                $cat = 'Training Clinics';
+            }
 
             if ($title === '' || empty($_FILES['photo']['name'])) {
                 $flash = 'Photo title and image file are required.';
@@ -37,12 +49,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdo) {
             }
         } elseif ($act === 'delete') {
             $id = (int) ($_POST['id'] ?? 0);
-            $row = $pdo->prepare("SELECT image_path FROM photos WHERE id = ?");
-            $row->execute([$id]);
-            $img = $row->fetchColumn();
-            deleteUploadedFile($img ?: null, $baseDir);
-            $pdo->prepare("DELETE FROM photos WHERE id = ?")->execute([$id]);
-            $flash = 'Photo removed from gallery.';
+            if ($id > 0) {
+                $row = $pdo->prepare("SELECT image_path FROM photos WHERE id = ?");
+                $row->execute([$id]);
+                $img = $row->fetchColumn();
+                deleteUploadedFile($img ?: null, $baseDir);
+                $pdo->prepare("DELETE FROM photos WHERE id = ?")->execute([$id]);
+                $flash = 'Photo removed from gallery.';
+            }
         }
     }
 }
@@ -110,7 +124,7 @@ require_once __DIR__ . '/includes/header.php';
                   <small style="color:var(--text-muted);"><?= e($p['caption']) ?></small>
                 </td>
                 <td>
-                  <form method="POST" onsubmit="return confirm('Delete this photo?');">
+                  <form method="POST" data-confirm="Delete this photo?">
                     <input type="hidden" name="csrf_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="act" value="delete">
                     <input type="hidden" name="id" value="<?= (int) $p['id'] ?>">
