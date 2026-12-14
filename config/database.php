@@ -61,6 +61,23 @@ if ($dbHost === '' || $dbName === '' || $dbUser === '') {
                 PDO::ATTR_EMULATE_PREPARES   => false,
             ]
         );
+
+        // First run: if the schema has not been imported yet, import database/schema.sql.
+        if ($pdo->query("SHOW TABLES LIKE 'admins'")->fetchColumn() === false) {
+            $schemaFile = __DIR__ . '/../database/schema.sql';
+            $sql = is_readable($schemaFile) ? file_get_contents($schemaFile) : '';
+            // The target database already exists; drop CREATE DATABASE / USE.
+            $sql = preg_replace('/^CREATE DATABASE.*?;\s*/ims', '', $sql, 1);
+            $sql = preg_replace('/^USE\s+`[^`]+`;\s*/im', '', $sql, 1);
+            if (trim((string) $sql) !== '') {
+                $importPdo = new PDO($dsn, $dbUser, $dbPass, [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_EMULATE_PREPARES => true,
+                ]);
+                $importPdo->exec($sql);
+                error_log('JEWJ: imported database/schema.sql (first run).');
+            }
+        }
     } catch (PDOException $e) {
         $dbError = 'Database connection unavailable.';
         error_log('JEWJ DB Connection Error: ' . $e->getMessage());
